@@ -1,0 +1,183 @@
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Tower's Music">
+<meta name="theme-color" content="#101116">
+<title>Tower's Music Studio PRO</title>
+<style>
+*{box-sizing:border-box}
+body{background:#101116;color:white;font-family:system-ui;margin:0;padding:22px}
+main{max-width:650px;margin:auto}
+h1{font-style:italic;margin-bottom:0}
+b{color:#ff3047}
+small{color:#aaa}
+label{display:block;margin-top:20px;margin-bottom:8px}
+select,input,button{font:inherit}
+select,input[type=text]{width:100%;padding:14px;background:#242630;color:white;border:1px solid #444;border-radius:10px}
+input[type=range]{width:100%;accent-color:#ff3047}
+button{background:#282a34;color:white;border:0;border-radius:10px;padding:14px;cursor:pointer}
+.primary{background:#e9213e;width:100%;font-weight:bold;margin-top:22px}
+.controls{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}
+.track{background:#1c1e26;padding:12px;border-radius:10px;margin-top:8px}
+audio{width:100%;margin-top:20px}
+#status{color:#bbb;font-size:13px}
+</style>
+</head>
+<body>
+<main>
+<h1>TOWER'S <b>MUSIC</b></h1>
+<small>STUDIO PRO • MEDIA TV</small>
+<label>Nombre de la producción</label>
+<input id="name" type="text" value="Auspiciadores Tower's Media">
+<label>Estilo musical</label>
+<select id="style" onchange="preset()">
+<option>Estadio épico</option>
+<option>Electrónico deportivo</option>
+<option>Hip hop instrumental</option>
+<option>Rock deportivo</option>
+<option>Cinematográfico</option>
+<option>Latino moderno</option>
+<option>Corporativo premium</option>
+<option>Trap deportivo</option>
+</select>
+<label>Duración</label>
+<select id="duration">
+<option value="5">5 segundos</option>
+<option value="10">10 segundos</option>
+<option value="15">15 segundos</option>
+<option value="30">30 segundos</option>
+<option value="60">1 minuto</option>
+<option value="120" selected>2 minutos</option>
+<option value="180">3 minutos</option>
+<option value="300">5 minutos</option>
+</select>
+<label>Velocidad: <span id="speed">132</span> BPM</label>
+<input id="bpm" type="range" min="65" max="175" value="132" oninput="speed.textContent=this.value">
+<label>Mezclador profesional</label>
+<div id="mixer"></div>
+<label><input id="voice" type="checkbox"> Espacio para narración</label>
+<label><input id="impact" type="checkbox" checked> Final con impacto</label>
+<button class="primary" id="generate" onclick="produce()">GENERAR MÚSICA ORIGINAL</button>
+<audio id="player" controls></audio>
+<div class="controls">
+<button onclick="player.play()">Escuchar</button>
+<button onclick="player.pause()">Pausa</button>
+<button onclick="save()">Guardar WAV</button>
+</div>
+<p id="status">Listo para producir.</p>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const tracks=['Batería','Bajo','Metales','Melodía','Percusión','Impactos','Volumen general'];
+$('mixer').innerHTML=tracks.map((n,i)=>`<div class="track">${n}<input id="v${i}" type="range" min="0" max="100" value="75"></div>`).join('');
+const tempos=[132,145,92,148,82,112,108,140];
+function preset(){
+$('bpm').value=tempos[$('style').selectedIndex];
+$('speed').textContent=$('bpm').value;
+}
+let file=null,url=null;
+async function produce(){
+$('generate').disabled=true;
+$('status').textContent='Produciendo música...';
+$('player').pause();
+try{
+let d=+$('duration').value,b=60/+$('bpm').value,sr=22050;
+let ac=new OfflineAudioContext(2,d*sr,sr);
+let master=ac.createGain(),comp=ac.createDynamicsCompressor();
+master.connect(comp);comp.connect(ac.destination);
+let v=tracks.map((_,i)=>+$('v'+i).value/100);
+master.gain.setValueAtTime(.001,0);
+master.gain.linearRampToValueAtTime(v[6]*.8,.2);
+master.gain.setValueAtTime(v[6]*.8,d-.3);
+master.gain.linearRampToValueAtTime(0,d);
+let style=$('style').selectedIndex;
+let space=$('voice').checked?.4:1;
+let noise=ac.createBuffer(1,sr,sr);
+let nd=noise.getChannelData(0);
+for(let i=0;i<sr;i++)nd[i]=Math.random()*2-1;
+function tone(t,f,l,a,type='sine',end=0){
+if(t>=d||a<=0)return;
+let o=ac.createOscillator(),g=ac.createGain();
+o.type=type;o.frequency.setValueAtTime(f,t);
+if(end)o.frequency.exponentialRampToValueAtTime(end,t+l);
+g.gain.setValueAtTime(.0001,t);
+g.gain.linearRampToValueAtTime(a,t+.008);
+g.gain.exponentialRampToValueAtTime(.0001,t+l);
+o.connect(g);g.connect(master);
+o.start(t);o.stop(t+l+.01);
+}
+function hit(t,l,a,hz){
+if(t>=d||a<=0)return;
+let n=ac.createBufferSource(),g=ac.createGain(),f=ac.createBiquadFilter();
+n.buffer=noise;f.type='highpass';f.frequency.value=hz;
+g.gain.setValueAtTime(a,t);
+g.gain.exponentialRampToValueAtTime(.0001,t+l);
+n.connect(f);f.connect(g);g.connect(master);
+n.start(t);n.stop(t+l);
+}
+let major=style===5||style===6;
+let scale=major?[0,4,7,9]:[0,3,7,10];
+let chords=major?[0,5,7,0]:[0,8,3,10];
+let root=36+Math.floor(Math.random()*6);
+let freq=n=>440*2**((n-69)/12);
+let motif=Array.from({length:16},()=>scale[Math.floor(Math.random()*4)]);
+let wave=['sawtooth','triangle','sine','sawtooth','triangle','triangle','sine','triangle'][style];
+for(let i=0;i*b<d;i++){
+let t=i*b,r=root+chords[Math.floor(i/4)%4];
+let power=Math.floor(i/16)%4===2?.55:1;
+if(i%2===0||style===1)tone(t,145,.19,.45*v[0],'sine',42);
+if(i%2===1)hit(t,.16,.22*v[0],1100);
+hit(t,.05,.07*v[4],6500);
+hit(t+b/2,.04,.045*v[4],7500);
+tone(t,freq(r),b*.85,.24*v[1],'triangle');
+if(i%4===0)scale.slice(0,3).forEach(n=>tone(t,freq(r+12+n),b*3.6,.04*v[2]*space,wave));
+tone(t,freq(r+24+motif[i%16]),b*.7,.085*v[3]*space*power,wave);
+if(style!==4)tone(t+b/2,freq(r+24+motif[(i+3)%16]),b*.4,.04*v[3]*space,'triangle');
+if(i%16===0){
+hit(t,.6,.15*v[5],1800);
+tone(t,90,.7,.2*v[5],'sine',30);
+}
+}
+if($('impact').checked){
+tone(d-.8,150,.7,.45*v[5],'sine',35);
+hit(d-.8,.65,.2*v[5],900);
+}
+let audio=await ac.startRendering();
+let n=audio.length,ab=new ArrayBuffer(44+n*4),dv=new DataView(ab);
+function str(o,s){for(let i=0;i<s.length;i++)dv.setUint8(o+i,s.charCodeAt(i))}
+str(0,'RIFF');dv.setUint32(4,ab.byteLength-8,true);
+str(8,'WAVE');str(12,'fmt ');
+dv.setUint32(16,16,true);dv.setUint16(20,1,true);
+dv.setUint16(22,2,true);dv.setUint32(24,sr,true);
+dv.setUint32(28,sr*4,true);dv.setUint16(32,4,true);
+dv.setUint16(34,16,true);str(36,'data');
+dv.setUint32(40,n*4,true);
+let l=audio.getChannelData(0),r=audio.getChannelData(1);
+for(let i=0;i<n;i++){
+dv.setInt16(44+i*4,Math.max(-1,Math.min(1,l[i]))*32767,true);
+dv.setInt16(46+i*4,Math.max(-1,Math.min(1,r[i]))*32767,true);
+}
+file=new Blob([ab],{type:'audio/wav'});
+if(url)URL.revokeObjectURL(url);
+url=URL.createObjectURL(file);
+$('player').src=url;
+$('status').textContent='Música original lista para escuchar y guardar.';
+}catch(e){
+$('status').textContent='Error: '+e.message;
+}finally{
+$('generate').disabled=false;
+}
+}
+function save(){
+if(!file){alert('Genera una pista primero');return}
+let a=document.createElement('a');
+a.href=url;a.download=$('name').value+'.wav';
+document.body.appendChild(a);a.click();a.remove();
+}
+</script>
+</body>
+</html>
