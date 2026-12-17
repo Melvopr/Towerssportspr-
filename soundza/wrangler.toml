@@ -1,0 +1,3 @@
+name = "towers-music-api"
+main = "worker.mjs"
+compatibility_date = "2026-12-17"
