@@ -48,7 +48,7 @@
   <main>
     <section id="studio">
       <h2>Crea una intro deportiva</h2>
-      <p>Genera una fanfarria instrumental en tu dispositivo. El texto ajusta el estilo, el ritmo y los instrumentos disponibles.</p>
+      <p>Crea una fanfarria en estéreo con metales, cuerdas y percusión sampleados. Usa la descripción para ajustar el estilo, el ritmo y la mezcla.</p>
       <form id="composer">
         <label for="prompt">Describe la música</label>
         <textarea id="prompt" maxlength="260" placeholder="Fanfarria épica con metales, redobles y un cierre fuerte"></textarea>
@@ -82,6 +82,10 @@
           <button type="button" id="share" hidden>Compartir o guardar</button>
         </div>
       </div>
+      <details>
+        <summary>Créditos de instrumentos</summary>
+        <p>Banco TimGM6mb de Tim Brechbill y David Bolton. <a href="instrumentos.txt">Licencia y fuente</a>.</p>
+      </details>
     </section>
     <section id="external" hidden>
       <p id="notice" role="status"></p>
@@ -94,137 +98,9 @@
       <iframe id="engine" title="Generador musical externo" allow="autoplay; clipboard-write; clipboard-read"></iframe>
     </section>
   </main>
+  <script src="arranger.js"></script>
   <script>
     'use strict';
-
-    const sampleRate = 44100;
-    const presets = {
-      tv: {tempo:124, root:53, brass:.8, strings:.46, bass:.44, drums:.88, name:'Apertura deportiva'},
-      epic: {tempo:104, root:50, brass:.82, strings:.75, bass:.40, drums:.78, name:'Gran final'},
-      arena: {tempo:142, root:55, brass:.56, strings:.28, bass:.74, drums:1.05, name:'Energía de estadio'}
-    };
-
-    function settings(prompt, style) {
-      const normalized = prompt.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
-      const detected = /estadio|arena|rap|rapido|trap|perreo/.test(normalized) ? 'arena'
-        : /epic|orquest|cinema|final/.test(normalized) ? 'epic' : 'tv';
-      const preset = {...presets[style === 'auto' ? detected : style]};
-      const tempo = normalized.match(/\b(\d{2,3})\s*bpm\b/);
-      if (tempo) preset.tempo = Math.min(165,Math.max(80,Number(tempo[1])));
-      if (/metal|brass|trompet/.test(normalized)) preset.brass = Math.min(1.13,preset.brass+.23);
-      if (/cuerda|string|violin/.test(normalized)) preset.strings += .22;
-      if (/tambor|percusi|drum|redobl/.test(normalized)) preset.drums += .18;
-      if (/bajo|bass|grave/.test(normalized)) preset.bass += .15;
-      if (/sin metal|sin trompet|no brass/.test(normalized)) preset.brass = 0;
-      if (/sin tambor|sin percusi|no drums/.test(normalized)) preset.drums = 0;
-      return preset;
-    }
-
-    function renderTrack(seconds, preset, seed) {
-      const track = new Float32Array(seconds*sampleRate);
-      const beat = 60/preset.tempo;
-      const fadeAt = seconds - .28;
-      const frequency = midi => 440*2**((midi-69)/12);
-      const tau = Math.PI*2;
-
-      function random() {
-        seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5;
-        return (seed>>>0)/4294967296;
-      }
-
-      function tone(start, duration, pitch, volume, instrument) {
-        if (!volume) return;
-        const at = Math.round(start*sampleRate);
-        const length = Math.min(Math.round(duration*sampleRate),track.length-at);
-        const omega = tau*frequency(pitch)/sampleRate;
-        const sustain = instrument === 'strings' ? .067 : .026;
-        for (let i=0;i<length;i++) {
-          const t=i/sampleRate;
-          const env=Math.min(1,t/sustain)*Math.min(1,(duration-t)/.092);
-          const phase=omega*i;
-          let value=Math.sin(phase);
-          if (instrument === 'brass') {
-            value=.61*value+.24*Math.sin(2*phase+.07*Math.sin(tau*5*t))+.12*Math.sin(3*phase)+.05*Math.sin(4*phase);
-          } else if (instrument === 'strings') {
-            value=.48*value+.32*Math.sin(phase*1.003)+.13*Math.sin(3*phase);
-          } else {
-            value=.87*value+.13*Math.sin(2*phase);
-          }
-          track[at+i]+=value*env*volume;
-        }
-      }
-
-      function hit(start, kind, volume) {
-        if (!volume) return;
-        const at=Math.round(start*sampleRate);
-        const duration={kick:.34,snare:.21,hat:.084,crash:.55,tom:.26}[kind];
-        const length=Math.min(Math.round(duration*sampleRate),track.length-at);
-        let previous=0;
-        for (let i=0;i<length;i++) {
-          const t=i/sampleRate;
-          const noise=random()*2-1;
-          const bright=(noise-previous)*.5;
-          previous=noise;
-          let value;
-          if (kind==='kick') value=Math.sin(tau*(51*t+3.3*(1-Math.exp(-32*t))))*Math.exp(-13*t);
-          else if (kind==='snare') value=(.75*bright+.25*Math.sin(tau*184*t))*Math.exp(-24*t);
-          else if (kind==='tom') value=(.8*Math.sin(tau*(83*t+1.4*(1-Math.exp(-24*t))))+.2*bright)*Math.exp(-15*t);
-          else value=bright*Math.exp(-(kind==='hat'?47:7)*t);
-          track[at+i]+=value*volume*Math.min(1,t/.003);
-        }
-      }
-
-      const variation=Math.floor(random()*3);
-      const motifs=[[7,3,5,12,10,7,12,15],[12,7,10,15,12,5,7,12],[7,10,12,15,14,7,10,12]];
-      const melody=motifs[variation];
-      const progression=[0,-4,3,-2];
-      const cadence=Math.max(1.5,Math.floor((fadeAt-.55)/beat)*beat);
-
-      for (let index=0;index*beat<cadence;index++) {
-        const at=index*beat;
-        const bar=Math.floor(index/4);
-        const step=index%4;
-        const chordRoot=preset.root+progression[bar%4];
-        const accent=step===0||step===2;
-        tone(at,beat*.76,chordRoot-12,.35*preset.bass,'bass');
-        if (step===0||step===2||step===3) {
-          const pitch=preset.root+melody[(bar*3+step)%melody.length];
-          tone(at+.008,beat*(step===0?.88:.58),pitch,.26*preset.brass,'brass');
-          tone(at+.018,beat*.61,pitch-12,.13*preset.brass,'brass');
-        }
-        for (let pulse=0;pulse<2;pulse++) {
-          const arp=chordRoot+[0,7,3,7][(step*2+pulse)%4]+12;
-          tone(at+pulse*beat/2,beat*.39,arp,.11*preset.strings,'strings');
-          hit(at+pulse*beat/2,'hat',.062*preset.drums);
-        }
-        if (accent) hit(at,'kick',.44*preset.drums);
-        else hit(at,'snare',.29*preset.drums);
-        if (step===0&&bar%2===0) hit(at,'crash',.18*preset.drums);
-        if (step===3) for (let roll=1;roll<4;roll++) hit(at+roll*beat/4,'tom',.10*roll*preset.drums);
-      }
-      for (const [interval,volume] of [[0,.2],[7,.17],[12,.34],[15,.20]]) {
-        tone(cadence,seconds-cadence,preset.root+interval,volume*preset.brass,'brass');
-        tone(cadence,seconds-cadence,preset.root+interval,.16*preset.strings,'strings');
-      }
-      tone(cadence,seconds-cadence,preset.root-12,.45*preset.bass,'bass');
-      hit(cadence,'kick',.46*preset.drums);
-      hit(cadence,'crash',.29*preset.drums);
-
-      const pcm=new ArrayBuffer(44+track.length*2);
-      const wav=new DataView(pcm);
-      const marker=(offset,text)=>{for(let i=0;i<text.length;i++) wav.setUint8(offset+i,text.charCodeAt(i));};
-      marker(0,'RIFF'); wav.setUint32(4,pcm.byteLength-8,true); marker(8,'WAVE');
-      marker(12,'fmt '); wav.setUint32(16,16,true); wav.setUint16(20,1,true);
-      wav.setUint16(22,1,true); wav.setUint32(24,sampleRate,true);
-      wav.setUint32(28,sampleRate*2,true); wav.setUint16(32,2,true); wav.setUint16(34,16,true);
-      marker(36,'data'); wav.setUint32(40,track.length*2,true);
-      for (let i=0;i<track.length;i++) {
-        const t=i/sampleRate;
-        const fade=Math.min(1,t/.008,(seconds-t)/.23);
-        wav.setInt16(44+i*2,Math.tanh(track[i]*1.7)*fade*31000,true);
-      }
-      return pcm;
-    }
 
     const byId = id => document.getElementById(id);
     const player = byId('player');
@@ -237,10 +113,11 @@
       const preset=settings(byId('prompt').value,byId('style').value);
       generate.disabled=true;
       byId('status').textContent='Generando tu intro…';
-      setTimeout(() => {
+      setTimeout(async () => {
         try {
           const seed=crypto.getRandomValues(new Uint32Array(1))[0]||1;
-          const pcm=renderTrack(duration,preset,seed);
+          const bank=await getInstrumentBank();
+          const pcm=renderTrack(duration,preset,seed,bank);
           file=new File([pcm],`Towers_Intro_${duration}s.wav`,{type:'audio/wav'});
           if (objectUrl) URL.revokeObjectURL(objectUrl);
           objectUrl=URL.createObjectURL(file);
@@ -252,7 +129,7 @@
           share.hidden=!navigator.canShare?.({files:[file]});
           byId('status').textContent=`${preset.name} · ${preset.tempo} BPM · ${duration} s. Pulsa ▶ para escuchar.`;
         } catch {
-          byId('status').textContent='Hubo un problema al generar la pista. Intenta con una duración más corta.';
+          byId('status').textContent='No pudimos generar la pista. Verifica tu conexión y vuelve a intentarlo.';
         } finally {
           generate.disabled=false;
         }
