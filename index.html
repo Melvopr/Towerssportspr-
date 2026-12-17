@@ -26,7 +26,7 @@
     main{padding-top:0}
     section{background:#181a22;border:1px solid #2e303b;border-radius:16px;padding:20px}
     label{font-weight:700;display:block;margin-bottom:6px}
-    textarea,select{width:100%;border:1px solid #494b58;border-radius:9px;background:#11131a;color:inherit;font:inherit;padding:10px}
+    textarea,select,input[type=password]{width:100%;border:1px solid #494b58;border-radius:9px;background:#11131a;color:inherit;font:inherit;padding:10px}
     textarea{min-height:92px;resize:vertical}
     .fields{display:grid;grid-template-columns:1.5fr 1fr;gap:12px;margin-top:14px}
     #status{min-height:1.45em;margin:12px 0 0}
@@ -41,6 +41,7 @@
     <small>STUDIO PRO</small>
     <nav class="switch" aria-label="Motores musicales">
       <button type="button" data-engine="studio" aria-pressed="true">Intros deportivas</button>
+      <button type="button" data-engine="soundza" aria-pressed="false">Soundza</button>
       <button type="button" data-engine="ace" aria-pressed="false">ACE-Step</button>
       <button type="button" data-engine="meta" aria-pressed="false">MusicGen</button>
     </nav>
@@ -86,6 +87,33 @@
         <summary>Créditos de instrumentos</summary>
         <p>Banco TimGM6mb de Tim Brechbill y David Bolton. <a href="instrumentos.txt">Licencia y fuente</a>.</p>
       </details>
+    </section>
+    <section id="soundza" hidden>
+      <h2>Instrumental con Soundza</h2>
+      <form id="soundza-form">
+        <label for="soundza-prompt">Describe la música</label>
+        <textarea id="soundza-prompt" maxlength="200" required>Modern sports TV opener with live stadium drumline, punchy brass, orchestral strings and electric bass. Build to a tight final hit. Instrumental.</textarea>
+        <div class="fields">
+          <div>
+            <label for="soundza-token">Código privado del Studio</label>
+            <input id="soundza-token" type="password" autocomplete="current-password" required>
+          </div>
+          <div>
+            <label for="soundza-duration">Duración</label>
+            <select id="soundza-duration">
+              <option value="15">15 segundos</option>
+              <option value="30" selected>30 segundos</option>
+              <option value="60">60 segundos</option>
+            </select>
+          </div>
+        </div>
+        <div class="actions"><button class="primary" id="soundza-generate">Generar instrumental</button></div>
+      </form>
+      <p id="soundza-status" role="status"></p>
+      <div id="soundza-result" hidden>
+        <audio id="soundza-player" controls preload="metadata"></audio>
+        <div class="actions"><a class="download" id="soundza-download" download>Descargar WAV</a></div>
+      </div>
     </section>
     <section id="external" hidden>
       <p id="notice" role="status"></p>
@@ -150,14 +178,61 @@
     document.querySelectorAll('[data-engine]').forEach(button=>{
       button.addEventListener('click',()=>{
         const selected=externalEngines[button.dataset.engine];
+        const isSoundza=button.dataset.engine==='soundza';
         document.querySelectorAll('[data-engine]').forEach(item=>item.setAttribute('aria-pressed',String(item===button)));
-        byId('studio').hidden=Boolean(selected);
+        byId('studio').hidden=isSoundza||Boolean(selected);
+        byId('soundza').hidden=!isSoundza;
         byId('external').hidden=!selected;
         if (selected) {
           if (iframe.getAttribute('src')!==selected.url) iframe.src=selected.url;
           byId('notice').textContent=selected.notice;
         }
       });
+    });
+
+    const gateway='https://towers-music-api.melvopr80.workers.dev';
+    byId('soundza-form').addEventListener('submit',async event=>{
+      event.preventDefault();
+      const button=byId('soundza-generate');
+      const status=byId('soundza-status');
+      const headers={
+        'Authorization':'Bearer '+byId('soundza-token').value.trim(),
+        'Content-Type':'application/json'
+      };
+      async function read(path,options={}) {
+        const reply=await fetch(gateway+path,{...options,headers,cache:'no-store'});
+        const type=reply.headers.get('Content-Type')||'';
+        if (!type.includes('application/json')) throw Error('El servidor de Soundza todavía no está activado.');
+        const result=await reply.json();
+        if (!reply.ok) throw Error(result.error||'Soundza no pudo completar la solicitud.');
+        return result;
+      }
+      button.disabled=true;
+      status.textContent='Enviando descripción a Soundza…';
+      try {
+        let track=await read('/music',{method:'POST',body:JSON.stringify({
+          description:byId('soundza-prompt').value.trim(),
+          duration:Number(byId('soundza-duration').value)
+        })});
+        const job=track.job;
+        for (let attempt=0;track.status==='pending'&&attempt<45;attempt++) {
+          if (!job) throw Error('Soundza no devolvió una referencia de la pista.');
+          status.textContent='Soundza está generando el instrumental…';
+          await new Promise(resolve=>setTimeout(resolve,4000));
+          track=await read('/music/'+encodeURIComponent(job));
+        }
+        if (track.status==='pending') throw Error('La pista sigue procesándose. Intenta más tarde.');
+        if (track.status!=='succeeded'||!track.wav) throw Error('Soundza no pudo generar esta pista.');
+        byId('soundza-player').src=track.preview||track.wav;
+        byId('soundza-download').href=track.wav;
+        byId('soundza-result').hidden=false;
+        status.textContent='Instrumental listo para escuchar.';
+      } catch (error) {
+        status.textContent=error instanceof TypeError
+          ? 'No se pudo conectar con el servidor de Soundza.' : error.message;
+      } finally {
+        button.disabled=false;
+      }
     });
     byId('copy').addEventListener('click',async () => {
       try {
